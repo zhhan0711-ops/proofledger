@@ -1,0 +1,43 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-proofledger}
+      POSTGRES_USER: ${POSTGRES_USER:-proofledger}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-proofledger_dev}
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  api:
+    build: ./apps/api
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://proofledger:proofledger_dev@db:5432/proofledger}
+      SANDBOX_MODE: ${SANDBOX_MODE:-true}
+      ENABLE_SANDBOX_ANALYSIS: ${ENABLE_SANDBOX_ANALYSIS:-true}
+      APP_ENVIRONMENT: ${APP_ENVIRONMENT:-development}
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build: ./apps/web
+    environment:
+      API_URL: http://api:8000
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+
+volumes:
+  postgres_data:
+

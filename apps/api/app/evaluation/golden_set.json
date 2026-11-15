@@ -1,0 +1,9 @@
+{
+  "version": "1.0.0",
+  "policy_codes": ["POLICY-NRD-001"],
+  "cases": {
+    "SBX-NRD-001": {"evidence_strength":"strong","required_evidence_ids":["EV-001-03","EV-001-04"],"required_contradictions":[],"required_missing_evidence":[]},
+    "SBX-NRD-002": {"evidence_strength":"contradictory","required_evidence_ids":["EV-002-03","EV-002-04"],"required_contradictions":["address_mismatch","gps_mismatch","delivery_photo_conflict"],"required_missing_evidence":[]},
+    "SBX-NRD-003": {"evidence_strength":"insufficient","required_evidence_ids":["EV-003-02","EV-003-03"],"required_contradictions":[],"required_missing_evidence":["last_mile_delivery_confirmation"]}
+  }
+}
