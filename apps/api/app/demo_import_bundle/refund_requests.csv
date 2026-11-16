@@ -1,0 +1,2 @@
+refund_request_reference,order_reference,requested_at,reason_code,requested_amount,currency,request_status,customer_statement
+RFD-DEMO-LINK,ORD-DEMO-LINK,2026-11-12T09:00:00Z,item_not_received,49.95,USD,open,Synthetic item-not-received request for the linked demo order

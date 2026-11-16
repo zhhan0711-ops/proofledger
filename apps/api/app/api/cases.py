@@ -5,11 +5,12 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 from ..config import SANDBOX_REVIEWER
 from ..database import get_db
-from ..models import AgentAnalysis, AuditLog, Case, CaseBrief, CaseReview, Evidence, EvidenceEvent, Order
+from ..models import AgentAnalysis, AgentToolTrace, AuditLog, Case, CaseBrief, CaseReview, Evidence, EvidenceEvent, Order
 from ..schemas.agent_output import AgentOutputContract
 from ..schemas.cases import AnalysisRequest, AuditLogCreate, AuditLogOut, BriefOut, CaseDetailOut, CaseListOut, DeterministicAnalysisOut, EvidenceOut, ManualCaseCreate, ReviewCreate, ReviewOut
 from ..services.rules import build_timeline, find_contradictions
 from ..services.agent import OpenAIResponsesProvider, ProviderError, build_context, validate_result
+from ..services.imported_tools import ImportedCaseTools
 from ..services.sandbox_simulation import SandboxSimulationProvider
 
 router = APIRouter(prefix="/api/cases", tags=["cases"])
@@ -64,22 +65,32 @@ def run_agent_analysis(case_id: str, request: AnalysisRequest = AnalysisRequest(
     if not case.evidence:
         raise HTTPException(status_code=400, detail="At least one evidence item is required before analysis")
     try:
+        version = (db.query(func.max(AgentAnalysis.version)).filter(AgentAnalysis.case_id == case_id).scalar() or 0) + 1
+        # The row and its Tool Trace are one transaction: invalid provider output
+        # rolls back both, preserving the Phase 2 no-partial-analysis guarantee.
+        analysis = AgentAnalysis(case_id=case_id, version=version, provider="pending", model="pending", status="running", result_json={})
+        db.add(analysis); db.flush()
+        if case.data_origin == "imported_sandbox":
+            context = ImportedCaseTools(db, case, analysis.id).run_all()
+            allowed_evidence = {item["id"] for item in context["evidence"]}
+        else:
+            context = build_context(case)
+            allowed_evidence = {item.id for item in case.evidence}
         sandbox_allowed = os.getenv("SANDBOX_MODE", "false").lower() == "true" and os.getenv("ENABLE_SANDBOX_ANALYSIS", "false").lower() == "true" and os.getenv("APP_ENVIRONMENT", "development").lower() != "production"
         if request.mode == "sandbox": provider = SandboxSimulationProvider(sandbox_allowed)
         else:
             from app.main import app
             provider = getattr(app.state, "provider", None) or OpenAIResponsesProvider()
-        result = AgentOutputContract.model_validate(provider.analyze(build_context(case)))
-        validate_result(result, {e.id for e in case.evidence})
+        result = AgentOutputContract.model_validate(provider.analyze(context))
+        validate_result(result, allowed_evidence)
     except ProviderError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=502, detail=f"Invalid structured model output: {exc}") from exc
-    version = (db.query(func.max(AgentAnalysis.version)).filter(AgentAnalysis.case_id == case_id).scalar() or 0) + 1
     output = result.model_dump(mode="json")
-    output["_meta"] = {"provider": provider.name, "generated_at": datetime.now(timezone.utc).isoformat(), "synthetic_analysis": getattr(provider, "synthetic_analysis", False)}
-    db.add(AgentAnalysis(case_id=case_id, version=version, provider=provider.name, model=provider.model, result_json=output))
-    db.add(AuditLog(case_id=case_id, actor_type="system", actor_id="agent-orchestrator", action="agent_analysis_generated", payload_json={"schema_version": "1.0", "provider": provider.name, "synthetic_analysis": getattr(provider, "synthetic_analysis", False)}))
+    output["_meta"] = {"provider": provider.name, "generated_at": datetime.now(timezone.utc).isoformat(), "synthetic_analysis": getattr(provider, "synthetic_analysis", False), "analysis_kind":context.get("analysis_kind","case_evidence"), "source_data_versions":context.get("source_data_versions",[])}
+    analysis.provider=provider.name; analysis.model=provider.model; analysis.status="completed"; analysis.result_json=output
+    db.add(AuditLog(case_id=case_id, actor_type="system", actor_id="agent-orchestrator", action="agent_analysis_generated", payload_json={"schema_version": "1.0", "provider": provider.name, "synthetic_analysis": getattr(provider, "synthetic_analysis", False), "tool_trace_count":db.query(AgentToolTrace).filter_by(analysis_id=analysis.id).count()}))
     case.status = "human_review_required"
     db.commit()
     return result
@@ -89,11 +100,18 @@ def latest_agent_analysis(case_id: str, db: Session = Depends(get_db)):
     get_case_or_404(case_id, db)
     analysis = db.query(AgentAnalysis).filter_by(case_id=case_id).order_by(AgentAnalysis.id.desc()).first()
     if not analysis: raise HTTPException(status_code=404, detail="No successful AgentAnalysis exists")
-    return {"id": analysis.id, "result": analysis.result_json}
+    traces=db.query(AgentToolTrace).filter_by(analysis_id=analysis.id).order_by(AgentToolTrace.created_at,AgentToolTrace.id).all()
+    return {"id": analysis.id, "result": analysis.result_json, "tool_traces":[{"id":trace.id,"tool_name":trace.tool_name,"input_scope":trace.input_scope_json,"returned_imported_records":trace.returned_imported_records_json,"returned_evidence_ids":trace.returned_evidence_ids_json,"created_at":trace.created_at.isoformat()} for trace in traces]}
+
+@router.get("/{case_id}/agent-analyses/{analysis_id}/tool-traces")
+def tool_traces(case_id: str, analysis_id: int, db: Session = Depends(get_db)):
+    analysis=db.query(AgentAnalysis).filter_by(id=analysis_id,case_id=case_id,status="completed").first()
+    if not analysis: raise HTTPException(status_code=404, detail="Completed AgentAnalysis not found")
+    return [{"id":trace.id,"tool_name":trace.tool_name,"input_scope":trace.input_scope_json,"returned_imported_records":trace.returned_imported_records_json,"returned_evidence_ids":trace.returned_evidence_ids_json,"created_at":trace.created_at.isoformat()} for trace in db.query(AgentToolTrace).filter_by(analysis_id=analysis.id).order_by(AgentToolTrace.created_at,AgentToolTrace.id)]
 
 def _brief_snapshot(case: Case, analysis: AgentAnalysis, review: CaseReview):
     result = analysis.result_json
-    return {"case_summary": result["case_summary"], "evidence_timeline": result["event_timeline"], "evidence_strength": result["evidence_strength"], "contradictions": result["contradictions"], "missing_evidence": result["missing_evidence"], "policy_references": result["policy_references"], "reviewer_decision": review.decision, "reviewer_notes": review.notes, "human_confirmation_timestamp": review.created_at.isoformat(), "limitations": result["limitations"], "evidence_inventory": result["evidence_inventory"], "analysis_id": analysis.id}
+    return {"case_summary": result["case_summary"], "evidence_timeline": result["event_timeline"], "evidence_strength": result["evidence_strength"], "contradictions": result["contradictions"], "missing_evidence": result["missing_evidence"], "policy_references": result["policy_references"], "reviewer_decision": review.decision, "reviewer_notes": review.notes, "human_confirmation_timestamp": review.created_at.isoformat(), "limitations": result["limitations"], "evidence_inventory": result["evidence_inventory"], "analysis_id": analysis.id, "source_data_versions":(result.get("_meta") or {}).get("source_data_versions",[])}
 
 @router.post("/{case_id}/reviews", response_model=ReviewOut, status_code=status.HTTP_201_CREATED)
 def create_review(case_id: str, payload: ReviewCreate, db: Session = Depends(get_db)):

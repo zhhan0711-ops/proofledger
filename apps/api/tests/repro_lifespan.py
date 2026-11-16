@@ -10,10 +10,10 @@ if sys.platform == "win32":
 faulthandler.enable()
 faulthandler.dump_traceback_later(10, repeat=True, file=sys.stderr)
 
-from fastapi.testclient import TestClient
+from app.testing import LifespanAsyncClient as ApiClient
 from app.main import app
 
-print("before TestClient enter", flush=True)
-with TestClient(app):
-    print("TestClient entered", flush=True)
-print("TestClient exited", flush=True)
+print("before explicit lifespan client enter", flush=True)
+with ApiClient(app):
+    print("explicit lifespan client entered", flush=True)
+print("explicit lifespan client exited", flush=True)

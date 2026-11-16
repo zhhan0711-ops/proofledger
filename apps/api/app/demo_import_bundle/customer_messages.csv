@@ -1,0 +1,2 @@
+message_reference,customer_reference,sent_at,direction,channel,message_text,message_category
+MSG-DEMO-AMB,CUST-DEMO-AMB,2026-11-12T08:00:00Z,inbound,email,Synthetic message with a non-unique customer reference,item_not_received

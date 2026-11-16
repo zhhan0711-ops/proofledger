@@ -1,0 +1,3 @@
+order_reference,customer_reference,order_created_at,amount,currency,fulfillment_status,tracking_number,carrier
+ORD-CSV-001,CUST-CSV-001,2026-11-01T09:00:00Z,89.90,USD,fulfilled,TRK-CSV-001,Sandbox Carrier
+ORD-CSV-002,CUST-CSV-002,2026-11-02T10:30:00Z,42.50,USD,unfulfilled,TRK-CSV-002,Sandbox Carrier

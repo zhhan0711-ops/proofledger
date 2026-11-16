@@ -1,5 +1,17 @@
 # ProofLedger
 
+## V2 Phase A — CSV import foundation
+
+Phase A adds a database-only import foundation for **anonymised or synthetic data only**. It accepts the four CSV data types (`orders`, `shipment_events`, `customer_messages`, `refund_requests`) through an API contract; it does not connect to Shopify, Stripe, carrier, or payment platforms and is not presented as direct processing of customer PII.
+
+Import batches retain a SHA-256, row-level validation result, duplicate lineage, normalized-content hash, and versioned imported records. PostgreSQL partial unique indexes ensure only one active natural reference exists. Confirmed Case Brief snapshots are not changed by this phase.
+
+Run database migrations in Docker before starting the API:
+
+```powershell
+docker compose run --rm api alembic upgrade head
+```
+
 Sandbox-only AI Dispute Evidence & Chain-of-Custody Workspace for “item not received” disputes. It organizes synthetic order and delivery evidence, applies deterministic timeline/contradiction rules, produces an evidence-linked AI advisory, and requires a human review before creating a versioned JSON Case Brief.
 
 ## Workflow and architecture

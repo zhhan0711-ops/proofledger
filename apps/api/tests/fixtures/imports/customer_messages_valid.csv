@@ -1,0 +1,2 @@
+message_reference,order_reference,customer_reference,sent_at,direction,channel,message_text,message_category
+MSG-CSV-001,ORD-CSV-001,CUST-CSV-001,2026-11-04T08:00:00Z,inbound,email,Synthetic customer reports item not received.,non_receipt_claim

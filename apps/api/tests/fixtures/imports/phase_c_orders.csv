@@ -1,0 +1,2 @@
+order_reference,customer_reference,order_created_at,amount,currency,fulfillment_status,tracking_number,carrier
+ORD-LINK-DEMO-001,CUST-LINK-DEMO-001,2026-11-10T09:00:00Z,49.95,USD,fulfilled,TRK-LINK-DEMO-001,Sandbox Carrier

@@ -1,0 +1,4 @@
+order_reference,order_created_at,amount,currency,fulfillment_status
+ORD-BAD,2026-11-01T00:00:00Z,-1,usd,unknown
+ORD-DUP,2026-11-01T00:00:00Z,10.00,USD,fulfilled
+ORD-DUP,2026-11-01T00:00:00Z,10.00,USD,fulfilled

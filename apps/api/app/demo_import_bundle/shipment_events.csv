@@ -1,0 +1,4 @@
+event_reference,order_reference,tracking_number,carrier,event_type,occurred_at,event_notes
+SHP-DEMO-LINK,ORD-DEMO-LINK,TRK-DEMO-LINK,Sandbox Carrier,delivered,2026-11-11T10:00:00Z,Synthetic linked delivery event
+SHP-DEMO-UNMATCHED,ORD-DEMO-NOT-IMPORTED,TRK-DEMO-NOT-IMPORTED,Sandbox Carrier,in_transit,2026-11-11T10:05:00Z,Synthetic unmatched shipment event
+SHP-DEMO-CONFLICT,ORD-DEMO-CONFLICT-A,TRK-DEMO-CONFLICT-B,Sandbox Carrier,delivered,2026-11-11T10:10:00Z,Synthetic conflicting identifiers

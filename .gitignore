@@ -8,4 +8,5 @@ node_modules/
 *.db
 docs/screenshots/*.png
 *.pyc
+*.tsbuildinfo
 

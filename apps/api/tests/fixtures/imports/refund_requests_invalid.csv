@@ -1,0 +1,2 @@
+refund_request_reference,order_reference,requested_at,reason_code,requested_amount,currency,request_status
+RFD-BAD,,2026-11-01T00:00:00Z,other,0,usd,unknown

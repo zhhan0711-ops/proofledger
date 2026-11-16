@@ -1,0 +1,2 @@
+event_reference,order_reference,tracking_number,carrier,event_type,occurred_at,gps_latitude,gps_longitude
+SHP-BAD,,,Sandbox Carrier,delivered,2026-11-01T00:00:00Z,91,

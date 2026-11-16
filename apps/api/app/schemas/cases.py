@@ -1,11 +1,12 @@
-from datetime import datetime
+from datetime import datetime, timezone
+from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 class OrderOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     sandbox_order_ref: str
     item_description: str
-    amount: float
+    amount: Decimal
     currency: str
     shipping_address: str
     fulfillment_status: str
@@ -54,11 +55,18 @@ class ManualEvidenceCreate(BaseModel):
     content: dict = Field(default_factory=dict)
     notes: str = Field(default="", max_length=4000)
 
+    @field_validator("captured_at")
+    @classmethod
+    def captured_at_must_be_timezone_aware(cls, value: datetime) -> datetime:
+        if value.tzinfo is None:
+            raise ValueError("captured_at must include a timezone")
+        return value.astimezone(timezone.utc)
+
 class ManualCaseCreate(BaseModel):
     case_reference: str = Field(pattern="^[A-Za-z0-9_-]{3,40}$")
     customer_claim: str = Field(min_length=1, max_length=4000)
     order_reference: str = Field(min_length=1, max_length=80)
-    amount: float = Field(gt=0)
+    amount: Decimal = Field(gt=0)
     currency: str = Field(pattern="^[A-Z]{3}$")
     fulfillment_status: str = Field(min_length=1, max_length=80)
     evidence: list[ManualEvidenceCreate] = Field(min_length=1)

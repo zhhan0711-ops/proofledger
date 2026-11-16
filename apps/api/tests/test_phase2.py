@@ -1,5 +1,5 @@
 import pytest
-from fastapi.testclient import TestClient
+from app.testing import LifespanAsyncClient as ApiClient
 from pydantic import ValidationError
 from app.main import app
 from app.schemas.agent_output import AgentOutputContract
@@ -18,7 +18,7 @@ class FakeProvider:
 
 def call(value):
     app.state.provider = FakeProvider(value)
-    with TestClient(app) as c: return c.post("/api/cases/SBX-NRD-001/agent-analyses")
+    with ApiClient(app) as c: return c.post("/api/cases/SBX-NRD-001/agent-analyses")
 
 def test_fake_provider_creates_versioned_analysis_and_audit_log():
     response = call(AgentOutputContract.model_validate(payload()))

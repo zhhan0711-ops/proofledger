@@ -1,0 +1,2 @@
+refund_request_reference,order_reference,requested_at,reason_code,requested_amount,currency,request_status,customer_statement
+RFD-CSV-001,ORD-CSV-001,2026-11-04T09:00:00Z,item_not_received,89.90,USD,open,Synthetic refund request.

@@ -1,0 +1,3 @@
+event_reference,order_reference,tracking_number,carrier,event_type,occurred_at,event_location,gps_latitude,gps_longitude,delivery_proof_reference
+SHP-CSV-001,ORD-CSV-001,TRK-CSV-001,Sandbox Carrier,picked_up,2026-11-01T11:00:00Z,Sandbox Origin,,,
+SHP-CSV-002,ORD-CSV-001,TRK-CSV-001,Sandbox Carrier,delivered,2026-11-03T15:10:00Z,Sandbox Destination,-33.8688,151.2093,POD-CSV-001

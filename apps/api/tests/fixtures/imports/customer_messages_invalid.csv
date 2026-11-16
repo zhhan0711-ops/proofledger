@@ -1,0 +1,2 @@
+message_reference,order_reference,customer_reference,sent_at,direction,channel,message_text
+MSG-BAD,,,2026-11-01T00:00:00Z,sideways,sms,
