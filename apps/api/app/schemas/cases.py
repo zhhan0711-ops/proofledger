@@ -47,7 +47,7 @@ class CaseDetailOut(BaseModel):
     data_origin: str
 
 class ManualEvidenceCreate(BaseModel):
-    type: str = Field(pattern="^(order_record|carrier_event|customer_message|delivery_proof|refund_record)$")
+    type: str = Field(pattern="^(order_record|carrier_event|customer_message|delivery_proof|refund_record|item_condition)$")
     source: str = Field(min_length=1, max_length=120)
     title: str = Field(min_length=1, max_length=255)
     captured_at: datetime
@@ -74,8 +74,9 @@ class ManualCaseCreate(BaseModel):
 
     @field_validator("dispute_type")
     @classmethod
-    def only_supported_dispute(cls, value):
-        if value != "item_not_received": raise ValueError("Only item_not_received is supported in the MVP")
+    def supported_dispute(cls, value):
+        if value not in {"item_not_received", "return_request", "exchange_request"}:
+            raise ValueError("Supported dispute types are item_not_received, return_request, and exchange_request")
         return value
 
 class AnalysisRequest(BaseModel):

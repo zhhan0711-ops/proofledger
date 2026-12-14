@@ -1,0 +1,8 @@
+[
+  {"id":"RET-ELIGIBLE-30D","scenario":"return within 30-day window","expected_decision":"eligible"},
+  {"id":"RET-INELIGIBLE-LATE","scenario":"return outside 30-day window","expected_decision":"ineligible"},
+  {"id":"RET-INELIGIBLE-FINAL-SALE","scenario":"Final Sale item","expected_decision":"ineligible"},
+  {"id":"EXC-ELIGIBLE-IN-STOCK","scenario":"exchange with fresh stock","expected_decision":"eligible"},
+  {"id":"EXC-INELIGIBLE-OUT-OF-STOCK","scenario":"exchange with fresh but insufficient stock","expected_decision":"ineligible"},
+  {"id":"RET-INSUFFICIENT-CONDITION","scenario":"condition statement without traceable evidence","expected_decision":"insufficient_evidence"}
+]

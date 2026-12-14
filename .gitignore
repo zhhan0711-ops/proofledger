@@ -9,4 +9,6 @@ node_modules/
 docs/screenshots/*.png
 *.pyc
 *.tsbuildinfo
+.DS_Store
+apps/web/test-results/
 

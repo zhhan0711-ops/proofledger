@@ -8,7 +8,7 @@ def test_health_and_seeded_cases():
         assert client.get("/health").json() == {"status": "ok", "mode": "sandbox"}
         cases = client.get("/api/cases")
         assert cases.status_code == 200
-        assert [case["id"] for case in cases.json()] == ["SBX-NRD-001", "SBX-NRD-002", "SBX-NRD-003"]
+        assert {case["id"] for case in cases.json()} == {"SBX-NRD-001", "SBX-NRD-002", "SBX-NRD-003", "DEMO-RET-001", "DEMO-EXC-001"}
 
 def test_timeline_is_sorted_and_every_event_references_existing_evidence():
     with ApiClient(app) as client:

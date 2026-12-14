@@ -5,13 +5,14 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 from ..config import SANDBOX_REVIEWER
 from ..database import get_db
-from ..models import AgentAnalysis, AgentToolTrace, AuditLog, Case, CaseBrief, CaseReview, Evidence, EvidenceEvent, Order
+from ..models import AgentAnalysis, AgentToolTrace, AuditLog, Case, CaseBrief, CaseReview, Evidence, EvidenceEvent, Order, PolicyDecisionRecord
 from ..schemas.agent_output import AgentOutputContract
 from ..schemas.cases import AnalysisRequest, AuditLogCreate, AuditLogOut, BriefOut, CaseDetailOut, CaseListOut, DeterministicAnalysisOut, EvidenceOut, ManualCaseCreate, ReviewCreate, ReviewOut
 from ..services.rules import build_timeline, find_contradictions
 from ..services.agent import OpenAIResponsesProvider, ProviderError, build_context, validate_result
 from ..services.imported_tools import ImportedCaseTools
 from ..services.sandbox_simulation import SandboxSimulationProvider
+from ..services.agent_advice import build_business_advice
 
 router = APIRouter(prefix="/api/cases", tags=["cases"])
 
@@ -54,10 +55,37 @@ def get_case(case_id: str, db: Session = Depends(get_db)):
 def list_evidence(case_id: str, db: Session = Depends(get_db)):
     return get_case_or_404(case_id, db).evidence
 
+@router.get("/{case_id}/evidence/{evidence_id}")
+def evidence_detail(case_id: str, evidence_id: str, db: Session = Depends(get_db)):
+    """Business-detail view, deliberately scoped to the current Case."""
+    get_case_or_404(case_id, db)
+    evidence = db.query(Evidence).filter_by(id=evidence_id, case_id=case_id).first()
+    if not evidence: raise HTTPException(status_code=404, detail="Evidence material not found for this case")
+    content = evidence.content_json or {}
+    fields = content.get("structured_content") or content
+    origin = "deidentified_demo" if content.get("demo_data") else content.get("imported_record_type") or ("manual_sandbox" if content.get("manual_sandbox_data") else "sandbox_sample")
+    return {"id":evidence.id,"case_id":case_id,"type":evidence.type,"source":evidence.source,"title":evidence.title,"summary":evidence.summary,"occurred_at":evidence.occurred_at.isoformat() if evidence.occurred_at else None,"reliability":evidence.reliability,"fields":fields,"technical":{"evidence_id":evidence.id,"raw_type":evidence.type,"data_origin":origin,"record_version":content.get("record_version"),"import_batch_id":content.get("import_batch_id")}}
+
 @router.get("/{case_id}/deterministic-analysis", response_model=DeterministicAnalysisOut)
 def deterministic_analysis(case_id: str, db: Session = Depends(get_db)):
     case = get_case_or_404(case_id, db)
     return {"event_timeline": build_timeline(case.evidence), "contradictions": find_contradictions(case)}
+
+@router.get("/{case_id}/communication-drafts")
+def communication_drafts(case_id: str, db: Session = Depends(get_db)):
+    """Read-only Chinese draft suggestions. No sending integration exists."""
+    case = get_case_or_404(case_id, db)
+    decision = db.query(PolicyDecisionRecord).filter_by(case_id=case_id).order_by(PolicyDecisionRecord.created_at.desc()).first()
+    drafts=[]
+    missing = (decision.conditions_missing_json if decision else []) or []
+    missing_text = " ".join(str(item.get("condition", "")) for item in missing)
+    if "item_condition" in missing_text or (case.dispute_type in {"return_request","exchange_request"} and not any(x.type in {"inspection","item_condition","return_condition"} for x in case.evidence)):
+        drafts.append({"audience":"买家","title":"请补充商品状态材料","body":"您好，为核实本次售后申请，请补充商品状态照片或验货记录（请包含商品整体、配件及外包装）。收到后我们将继续人工审核。","basis":"缺少可追溯的商品状态材料，无法确认退换条件。"})
+    if case.dispute_type == "item_not_received" and not any(x.type in {"delivery_proof","proof_of_delivery"} for x in case.evidence):
+        drafts.append({"audience":"物流承运商","title":"请补充末端配送证明","body":"请协助提供该运单的末端派送扫描、签收方式或投递证明，用于人工核验配送结果。","basis":"当前缺少末端投递或签收核验材料。"})
+    if decision and decision.decision == "manual_review_required":
+        drafts.append({"audience":"内部审核员","title":"请复核材料冲突","body":"请核对订单、物流、商品状态或政策适用材料中的冲突点，并记录人工审核结论。","basis":"规则判断引擎要求人工复核。"})
+    return {"case_id":case_id,"drafts":drafts,"notice":"此功能仅生成草稿，不会自动向客户或外部平台发送消息。"}
 
 @router.post("/{case_id}/agent-analyses", response_model=AgentOutputContract, status_code=status.HTTP_201_CREATED)
 def run_agent_analysis(case_id: str, request: AnalysisRequest = AnalysisRequest(mode="live"), db: Session = Depends(get_db)):
@@ -101,7 +129,8 @@ def latest_agent_analysis(case_id: str, db: Session = Depends(get_db)):
     analysis = db.query(AgentAnalysis).filter_by(case_id=case_id).order_by(AgentAnalysis.id.desc()).first()
     if not analysis: raise HTTPException(status_code=404, detail="No successful AgentAnalysis exists")
     traces=db.query(AgentToolTrace).filter_by(analysis_id=analysis.id).order_by(AgentToolTrace.created_at,AgentToolTrace.id).all()
-    return {"id": analysis.id, "result": analysis.result_json, "tool_traces":[{"id":trace.id,"tool_name":trace.tool_name,"input_scope":trace.input_scope_json,"returned_imported_records":trace.returned_imported_records_json,"returned_evidence_ids":trace.returned_evidence_ids_json,"created_at":trace.created_at.isoformat()} for trace in traces]}
+    decision = db.query(PolicyDecisionRecord).filter_by(case_id=case_id).order_by(PolicyDecisionRecord.created_at.desc(), PolicyDecisionRecord.id.desc()).first()
+    return {"id": analysis.id, "result": analysis.result_json, "business_advice": build_business_advice(get_case_or_404(case_id, db), analysis.result_json, decision), "tool_traces":[{"id":trace.id,"tool_name":trace.tool_name,"input_scope":trace.input_scope_json,"returned_imported_records":trace.returned_imported_records_json,"returned_evidence_ids":trace.returned_evidence_ids_json,"created_at":trace.created_at.isoformat()} for trace in traces]}
 
 @router.get("/{case_id}/agent-analyses/{analysis_id}/tool-traces")
 def tool_traces(case_id: str, analysis_id: int, db: Session = Depends(get_db)):

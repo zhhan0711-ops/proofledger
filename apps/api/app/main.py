@@ -4,6 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .api.cases import router as cases_router
 from .api.imports import router as imports_router
 from .api.candidates import candidates_router, links_router, queue_router
+from .api.eligibility import router as eligibility_router
 from .database import Base, SessionLocal, engine
 from .seed.data import seed_database
 
@@ -27,6 +28,7 @@ def create_app(settings: dict | None = None) -> FastAPI:
     application.include_router(candidates_router)
     application.include_router(links_router)
     application.include_router(queue_router)
+    application.include_router(eligibility_router)
 
     @application.get("/health")
     def health():

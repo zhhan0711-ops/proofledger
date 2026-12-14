@@ -33,6 +33,122 @@ class Order(Base):
     shipping_address: Mapped[str] = mapped_column(Text)
     fulfillment_status: Mapped[str] = mapped_column(String(80))
     case: Mapped[Case] = relationship(back_populates="order")
+    items: Mapped[list["OrderItem"]] = relationship(back_populates="order", cascade="all, delete-orphan")
+
+
+class OrderItem(Base):
+    __tablename__ = "order_items"
+    __table_args__ = (
+        CheckConstraint("quantity > 0", name="ck_order_items_quantity"),
+        CheckConstraint("unit_price >= 0", name="ck_order_items_unit_price"),
+        Index("ix_order_items_order_sku", "order_id", "sku"),
+    )
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), nullable=False, index=True)
+    sku: Mapped[str] = mapped_column(String(120), nullable=False)
+    product_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    unit_price: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    purchased_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    final_sale: Mapped[bool] = mapped_column(default=False, nullable=False)
+    returnable: Mapped[bool] = mapped_column(default=True, nullable=False)
+    variant_attributes_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    order: Mapped[Order] = relationship(back_populates="items")
+
+
+class ReturnPolicy(Base):
+    __tablename__ = "return_policies"
+    __table_args__ = (
+        CheckConstraint("return_window_days >= 0", name="ck_return_policies_window"),
+        CheckConstraint("inventory_freshness_minutes >= 0", name="ck_return_policies_inventory_freshness"),
+        Index("ix_return_policies_selection", "active", "effective_from", "effective_to"),
+        Index("uq_return_policies_code_version", "policy_code", "version", unique=True),
+    )
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    policy_code: Mapped[str] = mapped_column(String(80), nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    effective_from: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    effective_to: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    return_window_days: Mapped[int] = mapped_column(Integer, nullable=False)
+    final_sale_rule: Mapped[str] = mapped_column(String(32), default="ineligible", nullable=False)
+    condition_evidence_required: Mapped[bool] = mapped_column(default=True, nullable=False)
+    exchange_inventory_required: Mapped[bool] = mapped_column(default=True, nullable=False)
+    inventory_freshness_minutes: Mapped[int] = mapped_column(Integer, default=60, nullable=False)
+    clauses_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    active: Mapped[bool] = mapped_column(default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class InventorySnapshot(Base):
+    __tablename__ = "inventory_snapshots"
+    __table_args__ = (
+        CheckConstraint("available_quantity >= 0", name="ck_inventory_snapshots_available"),
+        CheckConstraint("reserved_quantity >= 0", name="ck_inventory_snapshots_reserved"),
+        Index("ix_inventory_snapshots_sku_at", "sku", "snapshot_at"),
+    )
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    sku: Mapped[str] = mapped_column(String(120), nullable=False)
+    variant_attributes_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    available_quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    reserved_quantity: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    snapshot_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    source_reference: Mapped[str] = mapped_column(String(255), nullable=False)
+    data_origin: Mapped[str] = mapped_column(String(64), default="synthetic_sandbox", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class ReturnExchangeRequest(Base):
+    __tablename__ = "return_exchange_requests"
+    __table_args__ = (
+        CheckConstraint("request_type IN ('return', 'exchange')", name="ck_return_exchange_requests_type"),
+        CheckConstraint("status IN ('open', 'under_review', 'closed')", name="ck_return_exchange_requests_status"),
+        CheckConstraint("requested_quantity > 0", name="ck_return_exchange_requests_quantity"),
+        Index("ix_return_exchange_requests_case", "case_id", "requested_at"),
+    )
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    case_id: Mapped[str] = mapped_column(ForeignKey("cases.id"), nullable=False, index=True)
+    order_item_id: Mapped[str] = mapped_column(ForeignKey("order_items.id"), nullable=False, index=True)
+    request_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    reason_code: Mapped[str] = mapped_column(String(80), nullable=False)
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    requested_quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    requested_variant_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    item_condition_statement: Mapped[str | None] = mapped_column(Text, nullable=True)
+    condition_evidence_ids_json: Mapped[list] = mapped_column(JSON, default=list)
+    status: Mapped[str] = mapped_column(String(32), default="open", nullable=False)
+    data_origin: Mapped[str] = mapped_column(String(64), default="synthetic_sandbox", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class PolicyDecisionRecord(Base):
+    __tablename__ = "policy_decision_records"
+    __table_args__ = (
+        CheckConstraint("decision IN ('eligible', 'ineligible', 'manual_review_required', 'insufficient_evidence')", name="ck_policy_decision_records_decision"),
+        CheckConstraint("policy_selection_basis = 'policy_effective_at_request_time'", name="ck_policy_decision_records_selection_basis"),
+        CheckConstraint("human_confirmation_status IN ('pending_human_confirmation', 'confirmed', 'returned_for_evidence', 'escalated')", name="ck_policy_decision_records_confirmation"),
+        Index("ix_policy_decision_records_request_created", "request_id", "created_at"),
+    )
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    case_id: Mapped[str] = mapped_column(ForeignKey("cases.id"), nullable=False, index=True)
+    request_id: Mapped[str] = mapped_column(ForeignKey("return_exchange_requests.id"), nullable=False, index=True)
+    policy_id: Mapped[str | None] = mapped_column(ForeignKey("return_policies.id"), nullable=True)
+    policy_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    policy_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    policy_selection_basis: Mapped[str] = mapped_column(String(64), default="policy_effective_at_request_time", nullable=False)
+    decision: Mapped[str] = mapped_column(String(32), nullable=False)
+    conditions_met_json: Mapped[list] = mapped_column(JSON, default=list)
+    conditions_missing_json: Mapped[list] = mapped_column(JSON, default=list)
+    evidence_ids_json: Mapped[list] = mapped_column(JSON, default=list)
+    clause_results_json: Mapped[list] = mapped_column(JSON, default=list)
+    next_action: Mapped[str] = mapped_column(Text, nullable=False)
+    explanation: Mapped[str] = mapped_column(Text, nullable=False)
+    inventory_snapshot_id: Mapped[str | None] = mapped_column(ForeignKey("inventory_snapshots.id"), nullable=True)
+    inventory_freshness_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    engine_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    human_confirmation_required: Mapped[bool] = mapped_column(default=True, nullable=False)
+    human_confirmation_status: Mapped[str] = mapped_column(String(40), default="pending_human_confirmation", nullable=False)
+    supersedes_id: Mapped[str | None] = mapped_column(ForeignKey("policy_decision_records.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
 class Evidence(Base):
     __tablename__ = "evidence"
@@ -354,6 +470,12 @@ class CaseCandidate(Base):
     data_classification: Mapped[str] = mapped_column(String(64), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    triage_category: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    triage_reason_codes_json: Mapped[list] = mapped_column(JSON, default=list)
+    suggested_next_action: Mapped[str | None] = mapped_column(Text, nullable=True)
+    priority_reasons_json: Mapped[list] = mapped_column(JSON, default=list)
+    evaluated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    rule_engine_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 class CandidateScore(Base):

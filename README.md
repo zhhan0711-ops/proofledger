@@ -1,5 +1,19 @@
 # ProofLedger
 
+## ProofLedger｜退换货与争议证据审核工作台
+
+面向中国电商售后与运营审核人员的匿名化/合成数据工作台。支持未收到货、退货与换货案件的证据整理、规则资格判断和人工审核。系统不会自动退款、拒绝、发货、锁库、修改库存、通知外部平台或连接真实平台。
+
+演示流程：导入 CSV 或新建案件 → 在案件工作台补充证据/订单商品 → 运行证据分析或资格判断 → 记录人工审核 → 确认并导出 JSON 案件摘要。
+
+## AI 售后审核中台
+
+批量导入后，系统以确定性规则完成订单、物流和售后申请的关联、材料完整度检查、异常检测与审核优先级分流。候选案件会进入“可快速审核、待补充材料、异常待复核”之一；关联 ambiguous、unmatched 或 conflicting 的记录只进入数据待处理队列，不能进入正常审核。
+
+规则判断引擎是退换货资格的唯一结论来源。Agent 只将案件事实、缺失/冲突材料、政策影响和人工下一步整理成中文建议，并可生成仅供复制的补件沟通草稿。草稿不会发送给买家、仓库、承运商或任何外部平台。
+
+运营流程：CSV 导入 → 自动关联与分流 → 在售后审核队列按优先级处理 → 审核材料与规则判断 → Agent 建议/补件草稿 → 人工审核 → 确认并导出案件摘要。
+
 ## V2 Phase A — CSV import foundation
 
 Phase A adds a database-only import foundation for **anonymised or synthetic data only**. It accepts the four CSV data types (`orders`, `shipment_events`, `customer_messages`, `refund_requests`) through an API contract; it does not connect to Shopify, Stripe, carrier, or payment platforms and is not presented as direct processing of customer PII.

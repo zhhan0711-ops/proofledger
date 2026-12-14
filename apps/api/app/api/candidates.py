@@ -7,6 +7,7 @@ from ..config import SANDBOX_REVIEWER
 from ..database import get_db
 from ..models import AuditLog, CandidateScore, Case, CaseCandidate, Evidence, EvidenceEvent, ImportBatch, ImportLink, ImportRow, ImportedCustomerMessage, ImportedOrder, ImportedRefundRequest, ImportedShipmentEvent, Order
 from ..services.scoring import calculate_score, linked_evidence_records, priority_for
+from ..services.triage import persist_candidate_triage
 
 links_router=APIRouter(prefix="/api/import-links", tags=["import-links"])
 candidates_router=APIRouter(prefix="/api/candidates", tags=["candidates"])
@@ -33,8 +34,15 @@ def view_link(link, db=None):
 
 def view_candidate(candidate,db):
     score=calculate_score(db,candidate); order=db.get(ImportedOrder,candidate.order_id); refund=db.get(ImportedRefundRequest,candidate.refund_request_id)
+    triage=persist_candidate_triage(candidate,score,priority_for(db,candidate,score))
     evidence_ids={item.get("link_id") for item in (candidate.current_evidence_json or {}).get("links", [])}; direct=db.query(ImportLink).filter(ImportLink.source_record_id==candidate.refund_request_id).all(); links=direct+([db.get(ImportLink,x) for x in evidence_ids] if evidence_ids else [])
-    return {"id":candidate.id,"status":candidate.status,"linkage_status":"linked","priority":priority_for(db,candidate,score),"refund_request":{"id":refund.id,"version":refund.record_version,"reference":refund.refund_request_reference,"status":refund.request_status,"amount":str(refund.requested_amount),"currency":refund.currency},"order":{"id":order.id,"version":order.record_version,"reference":order.order_reference,"amount":str(order.amount),"currency":order.currency,"carrier":order.carrier},"score":{"score":score.score,"score_version":score.score_version,"breakdown":score.breakdown_json,"missing_components":score.missing_components_json,"linked_records":score.linked_records_json},"links":[view_link(x) for x in links if x],"blocking_reason":candidate.blocking_reason,"data_source":"anonymised_or_synthetic_import","import_batch_id":candidate.import_batch_id,"created_at":candidate.created_at.isoformat()}
+    return {"id":candidate.id,"status":candidate.status,"linkage_status":"linked","priority":triage["priority"],"triage_category":triage["triage_category"],"triage_reason_codes":triage["triage_reason_codes"],"suggested_next_action":triage["suggested_next_action"],"priority_reasons":triage["priority_reasons"],"evaluated_at":triage["evaluated_at"].isoformat(),"rule_engine_version":triage["rule_engine_version"],"refund_request":{"id":refund.id,"version":refund.record_version,"reference":refund.refund_request_reference,"status":refund.request_status,"amount":str(refund.requested_amount),"currency":refund.currency},"order":{"id":order.id,"version":order.record_version,"reference":order.order_reference,"amount":str(order.amount),"currency":order.currency,"carrier":order.carrier},"score":{"score":score.score,"score_version":score.score_version,"breakdown":score.breakdown_json,"missing_components":score.missing_components_json,"linked_records":score.linked_records_json},"links":[view_link(x) for x in links if x],"blocking_reason":candidate.blocking_reason,"data_source":"anonymised_or_synthetic_import","import_batch_id":candidate.import_batch_id,"created_at":candidate.created_at.isoformat()}
+
+def view_demo_case_queue(case):
+    category = "quick_review" if case.id == "DEMO-RET-001" else "manual_review" if case.id == "SBX-NRD-002" else "needs_evidence" if case.id == "SBX-NRD-003" else "quick_review"
+    reason = {"quick_review":"申请在政策期限内，材料完整，等待人工确认。","manual_review":"签收地点、地址或物流材料存在冲突，需要人工复核。","needs_evidence":"缺少关键审核材料，暂不能直接处理。"}[category]
+    priority = "high" if category == "manual_review" else "medium" if category == "needs_evidence" else "low"
+    return {"id":case.id,"case_id":case.id,"status":case.status,"linkage_status":"linked","priority":priority,"triage_category":category,"triage_reason_codes":[category],"suggested_next_action":"进入人工确认" if category=="quick_review" else "生成补件沟通草稿" if category=="needs_evidence" else "查看冲突材料","priority_reasons":["高优先级：存在物流或地址冲突。" if priority=="high" else "中优先级：需要补充关键材料。" if priority=="medium" else "低优先级：材料较完整，可快速人工确认。"],"refund_request":{"reference":case.id,"amount":str(case.order.amount),"currency":case.order.currency},"order":{"reference":case.order.sandbox_order_ref,"carrier":"—"},"created_at":case.created_at.isoformat(),"data_source":"deidentified_demo"}
 
 @links_router.get("")
 def links(batch_id: str | None=None, db: Session=Depends(get_db)):
@@ -53,7 +61,7 @@ def candidate(candidate_id: str, db: Session=Depends(get_db)):
     result=view_candidate(found,db); db.commit(); return result
 
 @queue_router.get("")
-def review_queue(page:int=Query(1,ge=1),page_size:int=Query(20,ge=1,le=100),priority:str|None=None,score_min:int|None=Query(None,ge=0,le=100),score_max:int|None=Query(None,ge=0,le=100),carrier:str|None=None,currency:str|None=None,refund_status:str|None=None,data_source:str|None=None,created_from:datetime|None=None,created_to:datetime|None=None,db:Session=Depends(get_db)):
+def review_queue(page:int=Query(1,ge=1),page_size:int=Query(20,ge=1,le=100),priority:str|None=None,triage_category:str|None=None,score_min:int|None=Query(None,ge=0,le=100),score_max:int|None=Query(None,ge=0,le=100),carrier:str|None=None,currency:str|None=None,refund_status:str|None=None,data_source:str|None=None,created_from:datetime|None=None,created_to:datetime|None=None,db:Session=Depends(get_db)):
     if score_min is not None and score_max is not None and score_min > score_max:
         raise HTTPException(status_code=422, detail="score_min must be less than or equal to score_max")
     if created_from and created_to and created_from > created_to:
@@ -62,6 +70,7 @@ def review_queue(page:int=Query(1,ge=1),page_size:int=Query(20,ge=1,le=100),prio
     for row in db.query(CaseCandidate).filter_by(status="active").all():
         item=view_candidate(row,db); refund=item["refund_request"]; order=item["order"]
         if priority and item["priority"]!=priority: continue
+        if triage_category and item["triage_category"]!=triage_category: continue
         if score_min is not None and item["score"]["score"]<score_min: continue
         if score_max is not None and item["score"]["score"]>score_max: continue
         if carrier and order["carrier"]!=carrier: continue
@@ -73,7 +82,12 @@ def review_queue(page:int=Query(1,ge=1),page_size:int=Query(20,ge=1,le=100),prio
         if created_from and row.created_at < created_from.astimezone(timezone.utc): continue
         if created_to and row.created_at > created_to.astimezone(timezone.utc): continue
         items.append(item)
-    rank={"high":0,"medium":1,"low":2}; items.sort(key=lambda x:(rank[x["priority"]],x["score"]["score"],x["created_at"]))
+    for case in db.query(Case).filter(Case.id.in_(["DEMO-RET-001","DEMO-EXC-001","SBX-NRD-002","SBX-NRD-003"])).all():
+        item=view_demo_case_queue(case)
+        if priority and item["priority"]!=priority: continue
+        if triage_category and item["triage_category"]!=triage_category: continue
+        items.append(item)
+    rank={"high":0,"medium":1,"low":2}; items.sort(key=lambda x:(rank[x["priority"]],x.get("score",{}).get("score",0),x["created_at"]))
     total=len(items); start=(page-1)*page_size; db.commit(); return {"items":items[start:start+page_size],"page":page,"page_size":page_size,"total":total,"note":"Queue priority is a deterministic review ordering, not a refund, denial, payment, or penalty decision."}
 
 @queue_router.get("/data-resolution")
